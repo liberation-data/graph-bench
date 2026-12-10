@@ -252,8 +252,10 @@ object Queries {
  * to its neighbours and nothing else. Neo4j and FalkorDB keep a node's relationships with it. Oracle
  * finds them in an index over the relationships' table, by the node they leave.
  *
- * The SQL finds the person's `nid` first and tests the first relationship's `src` against it, so it
- * names no column of the node the pattern starts from, as [Raw] does and for the same reason.
+ * The SQL written by hand starts from the person's `nid`, which [measure] finds once, outside the time: it times the walk
+ * alone. Drivine 10 indexes a property by an expression of its own store layout, which a lookup written by hand would
+ * have to copy, and break with the layout's next change; one that misses it reads every node, and times that instead.
+ * The Cypher's time takes in its lookup, by the index, a fraction of a millisecond.
  */
 object Hops {
     /** The nodes on the way are named: FalkorDB takes paths through a node with no name as one path, and counts fewer. */
@@ -263,32 +265,51 @@ object Hops {
         val steps = (1..hops).joinToString(" ") { "-[e$it IS edge WHERE e$it.type = 'FOLLOWS']-> (n$it IS node)" }
         return """
             SELECT COUNT(*) FROM GRAPH_TABLE ($GRAPH MATCH (p IS node) $steps COLUMNS (e1.src AS src))
-            WHERE src = (SELECT nid FROM ${GRAPH}_node WHERE JSON_VALUE(props, '$.id') = ${'$'}id)
+            WHERE src = ${'$'}nid
         """.trimIndent()
     }
 
     /** The walk on Postgres: a join of the relationships' table for each hop, from the person's `nid`. */
     fun postgres(hops: Int): String {
         val joins = (2..hops).joinToString("") { "\nJOIN ${GRAPH}_edge e$it ON e$it.src = e${it - 1}.dst AND e$it.type = 'FOLLOWS'" }
-        return "SELECT COUNT(*) FROM ${GRAPH}_edge e1$joins\nWHERE e1.type = 'FOLLOWS' AND e1.src = " +
-            "(SELECT nid FROM ${GRAPH}_node WHERE (props ->> 'id') = \$id AND labels @> '[\"Person\"]')"
+        return "SELECT COUNT(*) FROM ${GRAPH}_edge e1$joins\nWHERE e1.type = 'FOLLOWS' AND e1.src = \$nid"
     }
 
     /**
      * For each of [people] and each number of hops up to [upTo]: the paths counted, and the quickest of three calls in
      * milliseconds. The Cypher, on every engine; or, where [handWritten], on a SQL store, the SQL written by hand, run as it
-     * is: the walk itself, without the compiler's SQL.
+     * is: the walk itself, without the compiler's SQL, from each person's `nid`, found before any call is timed.
      */
-    fun measure(engine: Engine, people: List<String>, upTo: Int, handWritten: Boolean = false): List<List<Any>> = (1..upTo).flatMap { hops ->
+    fun measure(engine: Engine, people: List<String>, upTo: Int, handWritten: Boolean = false): List<List<Any>> {
+        val nids = if (handWritten) nids(engine, people) else emptyMap()
+        return (1..upTo).flatMap { hops -> walks(engine, people, hops, handWritten, nids) }
+    }
+
+    /** Each person's `nid`, by a read of every Person's id: once, and not timed. */
+    private fun nids(engine: Engine, people: List<String>): Map<String, Long> {
+        // One column of text, `<id> <nid>`, so the row is a single value on both stores.
+        val id = if (engine.postgres) "props ->> 'id'" else "JSON_VALUE(props, '$.id')"
+        val person = if (engine.postgres) "labels @> '[\"Person\"]'" else "JSON_EXISTS(labels, '$[*]?(@ == \"Person\")')"
+        val wanted = people.toSet()
+        return engine.sqlQuery("SELECT $id || ' ' || nid FROM ${GRAPH}_node WHERE $person AND $id IS NOT NULL")
+            .map { (it as String).split(' ') }
+            .filter { it[0] in wanted }
+            .associate { it[0] to it[1].toLong() }
+    }
+
+    private fun walks(engine: Engine, people: List<String>, hops: Int, handWritten: Boolean, nids: Map<String, Long>): List<List<Any>> {
         fun call(id: String): Pair<Long, Double> {
             val before = System.nanoTime()
-            val parameters = mapOf("id" to id)
-            val rows = if (handWritten) engine.sqlQuery(if (engine.postgres) postgres(hops) else sql(hops), parameters) else engine.query(cypher(hops), parameters)
+            val rows = if (handWritten) {
+                engine.sqlQuery(if (engine.postgres) postgres(hops) else sql(hops), mapOf("nid" to nids.getValue(id)))
+            } else {
+                engine.query(cypher(hops), mapOf("id" to id))
+            }
             val paths = (rows.single() as Number).toLong()
             return paths to (System.nanoTime() - before) / 1e6
         }
         people.take(20).forEach { call(it) }
-        people.map { id -> (1..3).map { call(id) }.let { calls -> listOf(hops, id, calls.first().first, calls.minOf { it.second }) } }
+        return people.map { id -> (1..3).map { call(id) }.let { calls -> listOf(hops, id, calls.first().first, calls.minOf { it.second }) } }
     }
 }
 

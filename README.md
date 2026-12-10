@@ -649,7 +649,8 @@ build/install/graph-bench/bin/graph-bench run --engine neo4j --sf 1 --phases loa
 
 The hop by hop measurement is a phase of its own, `--phases hops`, and writes each call to
 `results/hops-<engine>-sf<scale>.csv`, and on Oracle and Postgres the SQL written by hand to
-`results/hops-<engine>-sql-sf<scale>.csv`.
+`results/hops-<engine>-sql-sf<scale>.csv`. The SQL written by hand walks from the person's `nid`, found once before
+any call is timed, so its time is the walk's alone; the Cypher's takes in its lookup of the person, by the index.
 
 The searches need Guide's content seed, which is not kept here. Fetch it into a folder of its own and name the folder
 in `GBENCH_SEED`; without it the searches are left out. `GBENCH_PHASES` runs only the phases named:
