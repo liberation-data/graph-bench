@@ -17,6 +17,11 @@ class Workload(val group: String, val name: String, val warmup: Int, val iterati
  * A statement written by hand, in Cypher and in SQL/PGQ. `§name` is a parameter in both, and `§start`
  * in the SQL is the `nid` of the node whose id is `§id`.
  *
+ * Every engine is given the Cypher, through Drivine, which compiles it to SQL on Oracle and Postgres: that is the
+ * comparison of Drivine 10 and later, which take a statement given as a text for Cypher. The SQL written by hand is run as
+ * it is ([Engine.sqlQuery]) only where GBENCH_RAW_SQL is set ([rawSql]): the cost of the compiler's SQL beside it. Keep such a run in a
+ * GBENCH_RESULTS folder of its own, as the results don't record it.
+ *
  * The SQL finds the node a pattern starts from by that `nid`, tested against the first relationship's
  * end, and names no column of the node itself. Oracle Free 23.26 drops the node a pattern starts from,
  * and a test of its id with it, when the test is `JSON_VALUE` of its properties and nothing else of the
@@ -29,9 +34,13 @@ class Raw(cypher: String, sql: String, postgres: String) {
     val sql = sql.trimIndent().replace("§start", "(SELECT nid FROM ${GRAPH}_node WHERE JSON_VALUE(props, '$.id') = §id)").replace('§', '$')
     val postgres = postgres.trimIndent().replace('§', '$')
 
-    fun on(engine: Engine, vararg parameters: Pair<String, Any?>): List<Any> =
-        engine.query(if (engine.postgres) postgres else if (engine.sql) sql else cypher, mapOf(*parameters))
+    fun on(engine: Engine, vararg parameters: Pair<String, Any?>): List<Any?> =
+        if (engine.sql && rawSql) engine.sqlQuery(if (engine.postgres) postgres else sql, mapOf(*parameters))
+        else engine.query(cypher, mapOf(*parameters))
 }
+
+/** Whether the SQL stores run the SQL written by hand, as it is, and not the Cypher Drivine compiles: see [Raw]. */
+val rawSql: Boolean = !System.getenv("GBENCH_RAW_SQL").isNullOrBlank()
 
 /**
  * Postgres reads the graph Drivine keeps there with joins over its tables. A walk starts from the `nid`
@@ -265,12 +274,17 @@ object Hops {
             "(SELECT nid FROM ${GRAPH}_node WHERE (props ->> 'id') = \$id AND labels @> '[\"Person\"]')"
     }
 
-    /** For each of [people] and each number of hops up to [upTo]: the paths counted, and the quickest of three calls in milliseconds. */
-    fun measure(engine: Engine, people: List<String>, upTo: Int): List<List<Any>> = (1..upTo).flatMap { hops ->
-        val statement = if (engine.postgres) postgres(hops) else if (engine.sql) sql(hops) else cypher(hops)
+    /**
+     * For each of [people] and each number of hops up to [upTo]: the paths counted, and the quickest of three calls in
+     * milliseconds. The Cypher, on every engine; or, where [handWritten], on a SQL store, the SQL written by hand, run as it
+     * is: the walk itself, without the compiler's SQL.
+     */
+    fun measure(engine: Engine, people: List<String>, upTo: Int, handWritten: Boolean = false): List<List<Any>> = (1..upTo).flatMap { hops ->
         fun call(id: String): Pair<Long, Double> {
             val before = System.nanoTime()
-            val paths = (engine.query(statement, mapOf("id" to id)).single() as Number).toLong()
+            val parameters = mapOf("id" to id)
+            val rows = if (handWritten) engine.sqlQuery(if (engine.postgres) postgres(hops) else sql(hops), parameters) else engine.query(cypher(hops), parameters)
+            val paths = (rows.single() as Number).toLong()
             return paths to (System.nanoTime() - before) / 1e6
         }
         people.take(20).forEach { call(it) }

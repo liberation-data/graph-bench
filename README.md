@@ -625,6 +625,14 @@ At 30 times the run of both engines took over 7 hours, most of it Postgres's loa
 GBENCH_RESULTS=results/m1-0.6.1 build/install/graph-bench/bin/graph-bench report --sf 1
 ```
 
+Drivine 10 compiles Cypher to SQL for Oracle and Postgres, and takes a statement given as a text for Cypher. So from it
+the harness gives every engine the same Cypher, and the traversals measure the compiler's SQL. The SQL written by hand,
+which the runs above gave Oracle and Postgres through Drivine 0.6.1 and earlier, is given as a `SqlStatement`, which
+Drivine runs as it is: always in the hops phase (`hops-<engine>-sql-sf<scale>.csv`, beside the Cypher's; `GBENCH_HOPS`
+sets how far it walks, 4 by default), and for the traversals where `GBENCH_RAW_SQL` is set, in a `GBENCH_RESULTS`
+folder of its own. A Drivine before 10 is run from this harness before
+that change.
+
 `build.gradle.kts` names the released Drivine the harness builds against. To build against a
 checkout of Drivine's source instead, for a fix that is not released yet:
 
@@ -640,7 +648,8 @@ build/install/graph-bench/bin/graph-bench run --engine neo4j --sf 1 --phases loa
 ```
 
 The hop by hop measurement is a phase of its own, `--phases hops`, and writes each call to
-`results/hops-<engine>-sf<scale>.csv`.
+`results/hops-<engine>-sf<scale>.csv`, and on Oracle and Postgres the SQL written by hand to
+`results/hops-<engine>-sql-sf<scale>.csv`.
 
 The searches need Guide's content seed, which is not kept here. Fetch it into a folder of its own and name the folder
 in `GBENCH_SEED`; without it the searches are left out. `GBENCH_PHASES` runs only the phases named:

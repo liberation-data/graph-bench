@@ -10,6 +10,7 @@ import org.drivine.manager.StatelessGraphObjectManager
 import org.drivine.mapper.Neo4jObjectMapper
 import org.drivine.mapper.SubtypeRegistry
 import org.drivine.query.QuerySpecification
+import org.drivine.query.SqlStatement
 
 /** The name of the graph on FalkorDB, and of the property graph and its tables on Oracle, and of the tables on Postgres. */
 const val GRAPH = "bench"
@@ -28,7 +29,10 @@ class Engine(val name: String, val type: DatabaseType, val provider: ConnectionP
     val pm = NonTransactionalPersistenceManager(provider, name, type, registry)
     val gom = StatelessGraphObjectManager(pm, Neo4jObjectMapper.instance, registry)
 
-    /** Whether a statement written by hand is SQL here, and not Cypher. */
+    /**
+     * Whether this is a SQL store, Oracle or Postgres. Drivine compiles each Cypher statement to SQL for it, so every engine
+     * is given the same Cypher; SQL written by hand is run as it is, through [sqlQuery].
+     */
     val sql: Boolean get() = !type.speaksCypher
 
     /** Whether the SQL is Postgres's, which keeps a graph in Oracle's tables and reads it with joins, not SQL/PGQ. */
@@ -39,6 +43,16 @@ class Engine(val name: String, val type: DatabaseType, val provider: ConnectionP
 
     fun query(statement: String, parameters: Map<String, Any?> = emptyMap()): List<Any> =
         pm.query(QuerySpecification.withStatement(statement).bind(parameters))
+
+    /**
+     * The rows [statement], SQL written by hand, gives on a SQL store: run by Drivine as it is, as a [SqlStatement], where
+     * a statement given as a text is taken for Cypher and compiled. On Drivine's own connections, so a call costs what one of
+     * the Cypher it compiles does, but for the compiling.
+     */
+    fun sqlQuery(statement: String, parameters: Map<String, Any?> = emptyMap()): List<Any> {
+        check(sql) { "$name runs Cypher, not SQL" }
+        return pm.query(QuerySpecification.withStatement(SqlStatement(statement)).bind(parameters))
+    }
 
     override fun close() = provider.end()
 
