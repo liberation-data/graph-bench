@@ -2,6 +2,8 @@ package bench
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.drivine.connection.NativeDriverSource
+import org.drivine.query.QuerySpecification
+import org.drivine.query.SqlStatement
 import org.drivine.schema.FullTextIndexSpec
 import org.drivine.schema.RangeIndexSpec
 import org.drivine.schema.SimilarityFunction
@@ -104,7 +106,8 @@ object Load {
                     val dataSource = (engine.provider as NativeDriverSource<DataSource>).nativeDriver
                     dataSource.connection.use { c -> c.createStatement().use { it.execute("VACUUM ANALYZE ${SEARCH_GRAPH}_node") } }
                 }
-                "oracle" -> engine.execute("BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, '${SEARCH_GRAPH.uppercase()}_NODE'); END;")
+                // PL/SQL, given as SQL: a statement given as a text Drivine takes for Cypher.
+                "oracle" -> engine.pm.execute(QuerySpecification.withStatement(SqlStatement("BEGIN DBMS_STATS.GATHER_TABLE_STATS(USER, '${SEARCH_GRAPH.uppercase()}_NODE'); END;")))
             }
         }
         return ChunksReport(chunks.size, saveSeconds, indexSeconds)

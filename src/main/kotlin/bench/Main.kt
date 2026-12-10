@@ -171,6 +171,9 @@ private fun show(o: Outcome) = println(
     ),
 )
 
+/** The most hops the hops phase walks: GBENCH_HOPS, 4 by default. */
+private val hopsUpTo: Int get() = System.getenv("GBENCH_HOPS")?.toIntOrNull() ?: 4
+
 /**
  * Where results are kept: `results/`, or another folder named by GBENCH_RESULTS, so runs of two Drivine versions, or on
  * two machines, sit side by side rather than over each other.
@@ -225,15 +228,26 @@ private fun run(engineName: String, factor: Double, phases: Set<String>) {
             }
         }
         if ("hops" in phases) {
-            println("$engineName: hops")
-            // Once over everything first: the server has then compiled what it runs and holds the graph in memory.
-            Hops.measure(engine, workloads.walkers, 4)
-            val rows = Hops.measure(engine, workloads.walkers, 4)
-            File("$resultsDir/hops-$engineName-sf$factor.csv").writeText("hops,person,paths,ms\n" + rows.joinToString("\n") { it.joinToString(",") } + "\n")
-            for ((hops, of) in rows.groupBy { it[0] }) {
-                val paths = of.map { (it[2] as Long).toDouble() }.sorted()
-                val millis = of.map { it[3] as Double }.sorted()
-                println("  %d hops: median %,.0f paths, %.2f ms; largest %,.0f paths, %.2f ms".format(hops, percentile(paths, 0.5), percentile(millis, 0.5), paths.last(), millis.last()))
+            // The Cypher Drivine compiles, on every engine; and on a SQL store the walk written by hand too, run as it is, to
+            // set the compiler's SQL beside the walk itself (hops-<engine>-sql-sf<scale>.csv).
+            for (handWritten in listOf(false, true).filter { !it || engine.sql }) {
+                val kind = if (handWritten) "-sql" else ""
+                println("$engineName: hops${if (handWritten) ", SQL written by hand" else ""}")
+                // Once over everything first: the server has then compiled what it runs and holds the graph in memory. A walk
+                // that fails is reported, and the engine's other results are still kept.
+                val rows = try {
+                    Hops.measure(engine, workloads.walkers, hopsUpTo, handWritten)
+                    Hops.measure(engine, workloads.walkers, hopsUpTo, handWritten)
+                } catch (e: Exception) {
+                    println("  failed: ${e.message?.lineSequence()?.firstOrNull()}")
+                    continue
+                }
+                File("$resultsDir/hops-$engineName$kind-sf$factor.csv").writeText("hops,person,paths,ms\n" + rows.joinToString("\n") { it.joinToString(",") } + "\n")
+                for ((hops, of) in rows.groupBy { it[0] }) {
+                    val paths = of.map { (it[2] as Long).toDouble() }.sorted()
+                    val millis = of.map { it[3] as Double }.sorted()
+                    println("  %d hops: median %,.0f paths, %.2f ms; largest %,.0f paths, %.2f ms".format(hops, percentile(paths, 0.5), percentile(millis, 0.5), paths.last(), millis.last()))
+                }
             }
         }
         file(engineName, factor).apply { parentFile.mkdirs() }

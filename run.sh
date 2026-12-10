@@ -11,6 +11,11 @@
 # GBENCH_SEED=<folder> holds Guide's content seed, for the search workloads (see src/main/kotlin/bench/Seed.kt): with
 # none, they are left out. GBENCH_PHASES=<phases> runs only those, as `search` or `load,read`; by default all but
 # `hops`, as the harness has them.
+# From Drivine 10 every engine is given the same Cypher, which Drivine compiles to SQL on Oracle and Postgres.
+# GBENCH_RAW_SQL=1 runs the SQL stores' traversals as the SQL written by hand instead, run as it is, to set the compiler's
+# SQL beside it; the results don't record it, so keep that run in a GBENCH_RESULTS folder of its own. The hops phase runs
+# both on a SQL store, the hand-written walk to hops-<engine>-sql-sf<scale>.csv.
+# GBENCH_HOPS=<n> walks up to n hops there, 4 by default.
 # GBENCH_ORACLE_TEXT=1 gives Oracle's chunks a full-text index, so its searches go through Oracle Text (see Load.chunks);
 # the results don't record it, so keep that run in a GBENCH_RESULTS folder of its own.
 # GBENCH_PG_DEFER, GBENCH_PG_ONE_TX, GBENCH_PG_EXPLAIN and GBENCH_PG_GUARDS probe Postgres's edge load (drivine4j#684):

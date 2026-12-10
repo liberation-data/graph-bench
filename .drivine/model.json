@@ -3,7 +3,7 @@
   "format": "drivine-model/1",
   "generator": {
     "library": "drivine4j",
-    "version": "0.6.1",
+    "version": "10.1.0",
     "language": "kotlin"
   },
   "module": "graph-bench",
